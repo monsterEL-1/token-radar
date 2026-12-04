@@ -48,12 +48,13 @@ let selected = null;
 $('m-version').textContent = R.model_version;
 $('m-summary').textContent =
   `Snapshot of ${R.universe_size} protocols as of ${R.as_of}. ${R.board_size} pre-token protocols are ranked: ` +
-  `all ${R.watchlist_size} on the watchlist (TVL at or above the ${fmtUsd(R.floor_usd)} floor) and ${R.early_size} early ones below it. ` +
+  `all ${R.watchlist_size} on the watchlist (TVL at or above the ${fmtUsd(R.floor_usd)} floor) and ${R.early_size} more the radar adds beyond the list — ` +
+  `most below the floor, some above it but left off the list by DefiLlama's parent-protocol record, which the snapshot does not carry. ` +
   `${R.live_size} protocols that already trade are shown apart as the yardstick.`;
 $('m-stats').innerHTML = [
   [R.board_size, 'protocols ranked'],
   [`${R.watchlist_size} / ${R.watchlist_size}`, 'watchlist covered'],
-  [R.early_size, 'early, below the floor'],
+  [R.early_size, 'early, beyond the list'],
   [fmtUsd(R.rows[0].implied_value_usd), 'top implied value'],
   [R.global_median_ratio.toFixed(3), 'global median cap ÷ TVL'],
 ].map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join('');
