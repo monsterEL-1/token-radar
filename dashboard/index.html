@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launch Radar — what every pre-token protocol would be worth</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="masthead-inner">
+    <p class="kicker">Token Launch Radar · model <span id="m-version">harbour-2</span></p>
+    <h1>Every protocol whose token does not exist yet,<br>ranked by what the launch would be worth.</h1>
+    <p class="lede" id="m-summary">Reading the snapshot…</p>
+    <div class="stat-strip" id="m-stats"></div>
+    <div class="model-card">
+      <h2>The model, in one breath</h2>
+      <p><code>implied = TVL × category prior × momentum × maturity × reach</code>. The
+      <strong>category prior</strong> is the median market-cap/TVL ratio of the protocols in the same
+      category that already trade, shrunk toward the whole-market median by sample size — the snapshot
+      grades itself, nothing is hand-picked. <strong>Momentum</strong> reads the 7-day TVL change,
+      <strong>maturity</strong> the years survived (square-root curve), <strong>reach</strong> the chain
+      count. The board covers the whole watchlist and every other pre-token protocol the watchlist's own
+      exclusion rule keeps — no bridges, staking wrappers or versioned pools of tokens that already trade.
+      Move the constants in the sandbox and the whole board re-ranks live.</p>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="controls" aria-label="Board controls">
+    <label class="ctl grow">Search
+      <input id="q" type="search" placeholder="name, slug or chain…">
+    </label>
+    <label class="ctl">Tier
+      <select id="f-tier">
+        <option value="all">All rows</option>
+        <option value="watchlist">Watchlist (≥ floor)</option>
+        <option value="early">Early (below floor)</option>
+      </select>
+    </label>
+    <label class="ctl">Category
+      <select id="f-category"><option value="all">All categories</option></select>
+    </label>
+    <label class="ctl">Chain
+      <select id="f-chain"><option value="all">All chains</option></select>
+    </label>
+    <label class="ctl">Sort by
+      <select id="f-sort">
+        <option value="rank">Implied value (rank)</option>
+        <option value="tvl">TVL</option>
+        <option value="change">7d change</option>
+        <option value="age">Age</option>
+        <option value="ratio">Implied ÷ TVL</option>
+      </select>
+    </label>
+    <button id="sandbox-toggle" type="button">Model sandbox</button>
+  </section>
+
+  <section id="sandbox" class="sandbox" hidden>
+    <div class="sandbox-head">
+      <h2>Model sandbox</h2>
+      <p>board.json is fixed at the submitted constants. Move them here and the board — priors
+      included — re-derives from the snapshot in your browser, so you can see which ranks are
+      robust and which are one assumption deep.</p>
+      <button id="sandbox-reset" type="button">Reset to submitted model</button>
+    </div>
+    <div class="sliders" id="sliders"></div>
+    <p class="sandbox-note" id="sandbox-note"></p>
+  </section>
+
+  <div class="board-layout">
+    <section class="board-wrap">
+      <p class="row-count" id="row-count"></p>
+      <table class="board" id="board">
+        <thead><tr>
+          <th class="num">#</th><th>Protocol</th><th>Category</th><th class="num">Chains</th>
+          <th class="num">TVL</th><th class="num">7d</th><th class="num">Age</th>
+          <th class="num">Prior</th><th class="num">Implied value</th><th class="num">×TVL</th>
+        </tr></thead>
+        <tbody id="board-body"></tbody>
+      </table>
+    </section>
+    <aside class="detail" id="detail" aria-label="Protocol detail">
+      <p class="detail-empty">Pick any row to see its record, the model's arithmetic for it,
+      and the seven-step plan to farm it before it launches.</p>
+    </aside>
+  </div>
+
+  <section class="priors">
+    <h2>Category priors — the snapshot grading itself</h2>
+    <p class="section-note">For every category, the median market-cap/TVL of its protocols that already
+    trade, shrunk toward the global median (<span id="global-median">–</span>) by sample size and capped.
+    A category with no trading peer inherits the global median; the board's biggest category,
+    Risk Curators, has almost no trading history, so the model refuses to invent one for it.</p>
+    <div class="priors-grid" id="priors-grid"></div>
+  </section>
+
+  <section class="live">
+    <h2>Already trading — the yardstick, never ranked</h2>
+    <p class="section-note">These protocols have tokens. The board makes no claim about them; they are
+    shown so a reader can check the model's scale against the market's own prices.</p>
+    <table class="board live-table">
+      <thead><tr><th>Protocol</th><th>Category</th><th class="num">TVL</th><th class="num">Market cap</th><th class="num">Cap ÷ TVL</th><th class="num">7d</th></tr></thead>
+      <tbody id="live-body"></tbody>
+    </table>
+  </section>
+
+  <footer>
+    <p id="source-line"></p>
+    <p>An implied value is this entry's own claim about a launch that may never happen, derived only
+    from the snapshot's figures. A farm plan is a starting point, not financial advice: every position
+    in a pre-token protocol can go to zero.</p>
+  </footer>
+</main>
+<script src="../data.js"></script>
+<script src="01-model.js"></script>
+<script src="02-app.js"></script>
+</body>
+</html>
