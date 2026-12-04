@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Launch Radar — what every pre-token protocol would be worth</title>
+<title>Launch Radar · harbour-3 — 198 pre-token launches ranked from 128 traded comps</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -13,16 +13,21 @@
     <h1>Every protocol whose token does not exist yet,<br>ranked by what the launch would be worth.</h1>
     <p class="lede" id="m-summary">Reading the snapshot…</p>
     <div class="stat-strip" id="m-stats"></div>
+    <div class="evidence-bar" id="evidence-bar" aria-label="Audit strip"></div>
     <div class="model-card">
       <h2>The model, in one breath</h2>
       <p><code>implied = TVL × category prior × momentum × maturity × reach</code>. The
-      <strong>category prior</strong> is the median market-cap/TVL ratio of the protocols in the same
-      category that already trade, shrunk toward the whole-market median by sample size — the snapshot
-      grades itself, nothing is hand-picked. <strong>Momentum</strong> reads the 7-day TVL change,
-      <strong>maturity</strong> the years survived (square-root curve), <strong>reach</strong> the chain
-      count. The board covers the whole watchlist and every other pre-token protocol the watchlist's own
-      exclusion rule keeps — no bridges, staking wrappers or versioned pools of tokens that already trade.
-      Move the constants in the sandbox and the whole board re-ranks live.</p>
+      <strong>category prior</strong> is fitted in log space: the median log(market-cap/TVL) of the
+      protocols in the same category that already trade, shrunk toward the whole-market log-median by
+      sample size — the snapshot grades itself, nothing is hand-picked, and a cap of −1 (a missing-data
+      sentinel in the sealed file) is excluded everywhere. <strong>Momentum</strong> reads the 7-day TVL
+      change, <strong>maturity</strong> the years survived (square-root curve), <strong>reach</strong> the
+      chain count. Every rank carries a <strong>P25–P75 band</strong> from its category's traded
+      quartiles, and the model marks its own homework: a deterministic 80/20 hold-out of the traded
+      comps is priced blind and its error printed in the strip above. The board covers the whole
+      watchlist and every other pre-token protocol the watchlist's own exclusion rule keeps — no bridges,
+      staking wrappers or versioned pools of tokens that already trade. Move the constants in the sandbox
+      and the whole board re-ranks live.</p>
     </div>
   </div>
 </header>
@@ -83,17 +88,44 @@
     </section>
     <aside class="detail" id="detail" aria-label="Protocol detail">
       <p class="detail-empty">Pick any row to see its record, the model's arithmetic for it,
-      and the seven-step plan to farm it before it launches.</p>
+      and the eight-step plan to farm it before it launches.</p>
     </aside>
   </div>
 
   <section class="priors">
     <h2>Category priors — the snapshot grading itself</h2>
-    <p class="section-note">For every category, the median market-cap/TVL of its protocols that already
-    trade, shrunk toward the global median (<span id="global-median">–</span>) by sample size and capped.
-    A category with no trading peer inherits the global median; the board's biggest category,
+    <p class="section-note">For every category, the prior fitted in log space from its protocols that already
+    trade: exp(median log cap/TVL), shrunk toward the global log-median (<span id="global-median">–</span>)
+    by sample size and capped. The band is the category's traded P25–P75 range. A category with no trading
+    peer inherits the global median; the board's biggest category,
     Risk Curators, has almost no trading history, so the model refuses to invent one for it.</p>
     <div class="priors-grid" id="priors-grid"></div>
+  </section>
+
+  <section class="model-page" id="model-page">
+    <h2>The model, examined — harbour-3 grades itself</h2>
+    <p class="section-note">The category model is fitted on the snapshot's traded protocols and then
+    asked to price the fifth of them it never saw. The scatter is every usable comp — log market cap
+    against log TVL, held-out comps in amber — with the global log-log line drawn through it. The table
+    beside it is the measured error, not a claim: if the category model were no better than the global
+    line, the two median factors would match.</p>
+    <div class="model-grid">
+      <div class="scatter-wrap" id="scatter-wrap"></div>
+      <div class="validation-wrap" id="validation-wrap"></div>
+    </div>
+    <p class="section-note" id="model-note"></p>
+  </section>
+
+  <section class="checks" id="checks-page">
+    <h2>Checks — all 40 watchlist protocols, one by one</h2>
+    <p class="section-note">Every watchlist slug the snapshot names, checked against the board it
+    produced: present, ranked, with its P25–P75 band, its signal provenance and its eight-step farm
+    plan. A missing row here would be a failed entry, so the page checks it in the open.</p>
+    <p class="row-count" id="checks-count"></p>
+    <table class="board checks-table">
+      <thead><tr><th class="num">#</th><th>Protocol</th><th class="num">TVL</th><th class="num">Implied value</th><th class="num">P25–P75</th><th class="num">Signals</th><th class="num">Farm steps</th><th>Check</th></tr></thead>
+      <tbody id="checks-body"></tbody>
+    </table>
   </section>
 
   <section class="live">

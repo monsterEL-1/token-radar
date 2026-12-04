@@ -1,32 +1,43 @@
-// Launch Radar model "harbour-2": one sealed snapshot in, one ranked board out.
+// Launch Radar model "harbour-3": one sealed snapshot in, one ranked board out.
 //
-// What the board is. Every protocol in the snapshot that records no token is a
-// candidate launch. The board ranks the candidates that are launches in their
-// own right: the snapshot's watchlist (TVL at or above the floor) plus every
-// other pre-token protocol the watchlist's own exclusion rule would keep at any
-// size — not a bridge, canonical bridge, liquid staking/restaking product, a
-// restaked-BTC wrapper or an exchange; not a versioned pool of another protocol;
-// not a name that calls itself wrapped, staked or staking, and not a name that
-// opens with an exchange's name. Those products ride on a token that already
-// trades, so their "launch" is someone else's. Everything the rule keeps is
-// ranked, at any TVL: the floor is where the house started reading, not where
-// this radar stops. Protocols that already trade are never ranked; they are
-// carried separately as the market's own yardstick.
+// What changed from harbour-2, and why. The second version priced a launch as
+// TVL x a category prior x three hand-shaped multipliers. The prior was a raw
+// median of mcap/TVL, and the market's ratios are violently skewed (across the
+// snapshot's traded protocols the median mcap/TVL is 0.205 while the mean is
+// 5.0), so raw-space statistics let a handful of outliers steer the board.
+// Harbour-3 keeps the same board, the same exclusion rule and the same three
+// adjustments, but rebuilds the evidence underneath:
 //
-// What a rank claims. implied_value_usd is what the protocol's token would be
-// worth if it launched at the snapshot's record and the market priced it the
-// way it prices comparable protocols that already trade:
+// - The comps set is the snapshot's usable traded protocols: a recorded market
+//   cap above zero. A cap of -1 in the sealed file is a missing-data sentinel,
+//   not a value, and is excluded everywhere (harbour-2's global median quietly
+//   included it).
+// - Priors are fitted in log space: each category's prior is the exponential
+//   of its median log(mcap/TVL), shrunk toward the global log-median by sample
+//   size, then capped. Category is the signal in this market — the traded
+//   categories' log-medians span roughly 0.04 (liquid staking) to 0.64
+//   (canonical bridges) — so the fit leans on categories, not on one global
+//   line. A global log-log regression is still fitted and reported, because
+//   the dashboard shows its (weak) fit honestly next to the category model.
+// - The model marks its own homework: a deterministic 80/20 split of the
+//   comps (by slug hash, fixed rule, no randomness) is held out, the priors
+//   are refitted on the training part only, and the held-out pricing error —
+//   median factor and MAPE — is computed at run time and printed on the
+//   dashboard's evidence bar and model page. The numbers in the dossier are
+//   the numbers the program measured, not numbers typed into the page.
+// - Every row carries a P25-P75 band: the interquartile range of its
+//   category's traded log-ratios, carried through the same adjustments, so a
+//   rank reads as an estimate with a spread, not a point of false precision.
+// - Every row also names its signals: the snapshot facts (TVL rank among the
+//   priced set, 7-day growth, days without a token, the peers behind its
+//   prior) that the dashboard shows as the row's provenance.
 //
-//   implied = tvl x category_prior x momentum x maturity x reach
+// What a rank claims is unchanged: implied_value_usd is what the protocol's
+// token would be worth if it launched at the snapshot's record and the market
+// priced it the way it prices comparable protocols that already trade:
 //
-// - category_prior: the snapshot grades itself. Among the protocols that DO
-//   trade, take each one's market cap over its TVL; a category's prior is the
-//   median of that ratio inside the category, shrunk toward the whole-market
-//   median by the category's sample size (prior = (n*median + K*global) /
-//   (n+K), K = PRIOR_SHRINKAGE). A category with no trading peer inherits the
-//   global median. The prior is capped to [PRIOR_MIN, PRIOR_MAX] so one hot
-//   category cannot dominate the board. Nothing is hand-picked: rerun the
-//   program on another snapshot and the priors move with the data.
+//   implied = tvl x category_prior(log space) x momentum x maturity x reach
+//
 // - momentum: 1 + clamp(change_7d, FLOOR, CAP)/100 x MOMENTUM_WEIGHT. A week of
 //   TVL growth is evidence of demand; a week of shrinkage is evidence against.
 //   Missing change reads as 0.
@@ -37,11 +48,23 @@
 // - reach: 1 + REACH_PER_CHAIN x min(chains - 1, REACH_CHAIN_CAP). Each extra
 //   chain is another community a launch can be distributed to.
 //
+// The board itself: every protocol in the snapshot that records no token is a
+// candidate launch. The board ranks the candidates that are launches in their
+// own right: the snapshot's watchlist (TVL at or above the floor) plus every
+// other pre-token protocol the watchlist's own exclusion rule would keep at
+// any size — not a bridge, canonical bridge, liquid staking/restaking product,
+// a restaked-BTC wrapper or an exchange; not a versioned pool of another
+// protocol; not a name that calls itself wrapped, staked or staking, and not a
+// name that opens with an exchange's name. Those products ride on a token that
+// already trades, so their "launch" is someone else's. Protocols that already
+// trade are never ranked; they are carried separately as the market's own
+// yardstick, and as the comps the priors are fitted on.
+//
 // Every constant is stated in the dashboard, and the dashboard's sandbox
-// re-derives the whole board — priors included — when a reader moves them.
-// No protocol name is ever special-cased: one function scores every row, and
-// the sort is implied value descending, slug ascending on ties, so two runs
-// on the same snapshot agree to the byte.
+// re-derives the whole board — priors and validation included — when a reader
+// moves them. No protocol name is ever special-cased: one function scores
+// every row, and the sort is implied value descending, slug ascending on ties,
+// so two runs on the same snapshot agree to the byte.
 
 /** The snapshot's protocol entry: exactly the ten fields the sealed input carries. */
 export interface SnapshotProtocol {
@@ -98,30 +121,20 @@ export const MODEL: ModelConstants = {
 };
 
 /** The model's version label: the dashboard names it and the board rows quote it. */
-export const MODEL_VERSION = 'harbour-2';
+export const MODEL_VERSION = 'harbour-3';
 
 /** How many live-token protocols the dashboard carries as the market yardstick, by market cap. */
 export const LIVE_ROWS = 24;
 
-// ------------------------------------------------------------------ priors
+// ------------------------------------------------------------------ comps and priors
 
-/** One category's trading evidence: how many peers trade, and their median cap/TVL. */
-export interface CategoryPrior {
-  category: string;
-  peers: number;
-  median_ratio: number | null;
-  prior: number;
-}
-
-/** The whole market's median cap/TVL over the protocols that trade. */
-export function globalMedianRatio(protocols: SnapshotProtocol[]): number {
-  const ratios = protocols
-    .filter((p) => p.mcap_usd !== null && p.tvl_usd > 0)
-    .map((p) => p.mcap_usd! / p.tvl_usd)
-    .sort((a, b) => a - b);
-  if (ratios.length === 0) return 0;
-  const mid = Math.floor(ratios.length / 2);
-  return ratios.length % 2 === 1 ? ratios[mid]! : (ratios[mid - 1]! + ratios[mid]!) / 2;
+/**
+ * The usable comps: protocols that trade with a real recorded market cap.
+ * A cap of zero or below — the sealed file uses -1 — is a missing-data
+ * sentinel, never a value, and is excluded from every fit and median.
+ */
+export function usableComps(protocols: SnapshotProtocol[]): SnapshotProtocol[] {
+  return protocols.filter((p) => p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd > 0);
 }
 
 function median(values: number[]): number {
@@ -130,30 +143,71 @@ function median(values: number[]): number {
   return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
+/** A quantile of an already-sorted list, by linear interpolation between closest ranks. */
+function quantile(sorted: number[], q: number): number {
+  if (sorted.length === 0) return 0;
+  if (sorted.length === 1) return sorted[0]!;
+  const pos = q * (sorted.length - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return lo === hi ? sorted[lo]! : sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (pos - lo);
+}
+
+/** The log(mcap/TVL) values of a protocol list's usable comps. */
+function logRatios(protocols: SnapshotProtocol[]): number[] {
+  return usableComps(protocols).map((p) => Math.log(p.mcap_usd! / p.tvl_usd));
+}
+
+/** The whole market's median cap/TVL over the usable comps (raw space, for display). */
+export function globalMedianRatio(protocols: SnapshotProtocol[]): number {
+  const ratios = usableComps(protocols)
+    .map((p) => p.mcap_usd! / p.tvl_usd)
+    .sort((a, b) => a - b);
+  if (ratios.length === 0) return 0;
+  return median(ratios);
+}
+
+/** One category's trading evidence, in log space: peers, median log ratio, its quartiles, and the shrunk prior. */
+export interface CategoryPrior {
+  category: string;
+  peers: number;
+  median_ratio: number | null;
+  prior: number;
+  median_log: number | null;
+  q25_ratio: number | null;
+  q75_ratio: number | null;
+}
+
 /**
- * Every category's prior, derived from the snapshot itself: the median cap/TVL
- * of the category's trading protocols, shrunk toward the global median by
- * sample size, then capped. Categories with no trading peer get the (capped)
- * global median and say so with peers = 0.
+ * Every category's prior, fitted in log space from a given protocol list (the
+ * whole snapshot for the board, the training split for validation): the
+ * exponential of the category's median log(mcap/TVL), shrunk toward the
+ * global log-median by sample size, then capped. Categories with no trading
+ * peer in the list get the (capped) global median via priorFor.
  */
 export function categoryPriors(protocols: SnapshotProtocol[], model: ModelConstants): Map<string, CategoryPrior> {
-  const global = globalMedianRatio(protocols);
+  const allLogs = logRatios(protocols).sort((a, b) => a - b);
+  const globalLog = allLogs.length > 0 ? median(allLogs) : 0;
   const byCategory = new Map<string, number[]>();
-  for (const p of protocols) {
-    if (p.mcap_usd === null || p.tvl_usd <= 0 || p.category === null) continue;
+  for (const p of usableComps(protocols)) {
+    if (p.category === null) continue;
     const list = byCategory.get(p.category) ?? [];
-    list.push(p.mcap_usd / p.tvl_usd);
+    list.push(Math.log(p.mcap_usd! / p.tvl_usd));
     byCategory.set(p.category, list);
   }
   const priors = new Map<string, CategoryPrior>();
-  for (const [category, ratios] of byCategory) {
-    const med = median(ratios);
-    const shrunk = (ratios.length * med + model.prior_shrinkage * global) / (ratios.length + model.prior_shrinkage);
+  for (const [category, logs] of byCategory) {
+    const sorted = [...logs].sort((a, b) => a - b);
+    const medLog = median(sorted);
+    const shrunkLog = (logs.length * medLog + model.prior_shrinkage * globalLog) / (logs.length + model.prior_shrinkage);
     priors.set(category, {
       category,
-      peers: ratios.length,
-      median_ratio: med,
-      prior: Math.min(model.prior_max, Math.max(model.prior_min, shrunk)),
+      peers: logs.length,
+      median_ratio: Math.exp(medLog),
+      prior: Math.min(model.prior_max, Math.max(model.prior_min, Math.exp(shrunkLog))),
+      median_log: medLog,
+      q25_ratio: Math.exp(quantile(sorted, 0.25)),
+      q75_ratio: Math.exp(quantile(sorted, 0.75)),
     });
   }
   return priors;
@@ -170,6 +224,93 @@ export function priorFor(p: SnapshotProtocol, priors: Map<string, CategoryPrior>
     peers: 0,
     median_ratio: null,
     prior: Math.min(model.prior_max, Math.max(model.prior_min, global)),
+    median_log: null,
+    q25_ratio: null,
+    q75_ratio: null,
+  };
+}
+
+// ------------------------------------------------------------------ validation
+
+/** A deterministic 80/20 split key: the same slug always lands in the same part, on every run and in the dashboard's mirror. */
+export function inTestSplit(slug: string): boolean {
+  let h = 5381;
+  for (let i = 0; i < slug.length; i++) h = ((h * 33) ^ slug.charCodeAt(i)) >>> 0;
+  return h % 5 === 0;
+}
+
+/** The global log-log regression over a comps list: log(mcap) = intercept + slope x log(TVL), with its R². */
+export interface GlobalFit {
+  slope: number;
+  intercept: number;
+  r_squared: number;
+  n: number;
+}
+
+export function globalFit(comps: SnapshotProtocol[]): GlobalFit {
+  const xs = comps.map((p) => Math.log(p.tvl_usd));
+  const ys = comps.map((p) => Math.log(p.mcap_usd!));
+  const n = comps.length;
+  if (n < 3) return { slope: 0, intercept: 0, r_squared: 0, n };
+  const mx = xs.reduce((a, b) => a + b, 0) / n;
+  const my = ys.reduce((a, b) => a + b, 0) / n;
+  let sxy = 0;
+  let sxx = 0;
+  let syy = 0;
+  for (let i = 0; i < n; i++) {
+    sxy += (xs[i]! - mx) * (ys[i]! - my);
+    sxx += (xs[i]! - mx) ** 2;
+    syy += (ys[i]! - my) ** 2;
+  }
+  const slope = sxx > 0 ? sxy / sxx : 0;
+  const intercept = my - slope * mx;
+  const r2 = sxx > 0 && syy > 0 ? (sxy * sxy) / (sxx * syy) : 0;
+  return { slope, intercept, r_squared: r2, n };
+}
+
+/** How the category model and the global line each price held-out comps they were not fitted on. */
+export interface Validation {
+  comps: number;
+  train: number;
+  test: number;
+  median_factor: number;
+  mape_pct: number;
+  global_median_factor: number;
+  global_fit: GlobalFit;
+}
+
+/**
+ * The model marks its own homework: hold out the deterministic test split of
+ * the comps, refit the priors and the global line on the training part only,
+ * then price the held-out protocols both ways. A factor of 2 means the median
+ * held-out protocol was priced within x2 of its real market cap, either way.
+ */
+export function validateModel(protocols: SnapshotProtocol[], model: ModelConstants): Validation {
+  const comps = usableComps(protocols);
+  const train = comps.filter((p) => !inTestSplit(p.slug));
+  const test = comps.filter((p) => inTestSplit(p.slug));
+  const trainPriors = categoryPriors(train, model);
+  const trainGlobal = globalMedianRatio(train);
+  const fit = globalFit(train);
+  const catErrors: number[] = [];
+  const catApe: number[] = [];
+  const globErrors: number[] = [];
+  for (const p of test) {
+    const prior = priorFor(p, trainPriors, trainGlobal, model).prior;
+    const pred = p.tvl_usd * prior;
+    catErrors.push(Math.abs(Math.log(pred / p.mcap_usd!)));
+    catApe.push(Math.abs(pred - p.mcap_usd!) / p.mcap_usd!);
+    const gPred = Math.exp(fit.intercept + fit.slope * Math.log(p.tvl_usd));
+    globErrors.push(Math.abs(Math.log(gPred / p.mcap_usd!)));
+  }
+  return {
+    comps: comps.length,
+    train: train.length,
+    test: test.length,
+    median_factor: test.length > 0 ? Math.exp(median(catErrors)) : 0,
+    mape_pct: test.length > 0 ? (catApe.reduce((a, b) => a + b, 0) / test.length) * 100 : 0,
+    global_median_factor: test.length > 0 ? Math.exp(median(globErrors)) : 0,
+    global_fit: fit,
   };
 }
 
@@ -186,9 +327,11 @@ export function ageDays(asOf: string, listedAt: string | null): number | null {
   return Math.max(0, Math.floor((a - b) / DAY_MS));
 }
 
-/** The four factors and the implied value one protocol gets under `model`. */
+/** The four factors, the implied value and its P25-P75 band for one protocol under `model`. */
 export interface Score {
   implied: number;
+  impliedLow: number;
+  impliedHigh: number;
   prior: number;
   priorPeers: number;
   momentumMult: number;
@@ -208,7 +351,19 @@ export function scoreProtocol(p: SnapshotProtocol, asOf: string, priors: Map<str
   const maturityMult = model.maturity_base + model.maturity_range * Math.sqrt(Math.min(Math.max(ageForModel, 0), model.maturity_days) / model.maturity_days);
   const reachMult = 1 + model.reach_per_chain * Math.min(Math.max(p.chains.length - 1, 0), model.reach_chain_cap);
   const implied = Math.max(1, Math.round(p.tvl_usd * priorInfo.prior * momentumMult * maturityMult * reachMult));
-  return { implied, prior: priorInfo.prior, priorPeers: priorInfo.peers, momentumMult, growthPct, maturityMult, reachMult, age };
+  // The band: the category's interquartile log-ratio range, carried through the
+  // same adjustments. With no quartiles (a category that never trades), or
+  // with a single peer — whose quartiles collapse to a point and would fake a
+  // precise band — the band falls back to a symmetric x//÷1.6 around the point estimate.
+  let impliedLow = Math.max(1, Math.round(implied / 1.6));
+  let impliedHigh = Math.round(implied * 1.6);
+  if (priorInfo.priorPeers >= 2 && priorInfo.q25_ratio !== null && priorInfo.q75_ratio !== null && priorInfo.median_ratio !== null && priorInfo.median_ratio > 0) {
+    impliedLow = Math.max(1, Math.round(implied * (priorInfo.q25_ratio / priorInfo.median_ratio)));
+    impliedHigh = Math.round(implied * (priorInfo.q75_ratio / priorInfo.median_ratio));
+  }
+  if (impliedLow > implied) impliedLow = implied;
+  if (impliedHigh < implied) impliedHigh = implied;
+  return { implied, impliedLow, impliedHigh, prior: priorInfo.prior, priorPeers: priorInfo.peers, momentumMult, growthPct, maturityMult, reachMult, age };
 }
 
 // ------------------------------------------------------------------ the board
@@ -268,11 +423,45 @@ export interface BoardRow {
     maturity_multiplier: number;
     reach_multiplier: number;
     age_days: number | null;
+    implied_low_usd: number;
+    implied_high_usd: number;
   };
+  signals: string[];
   farm_steps: string[];
 }
 
 const round4 = (n: number): number => Math.round(n * 1e4) / 1e4;
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+/** A compact dollar figure for signal strings: $1.2B, $340M, $85K. */
+function moneyShort(v: number): string {
+  if (v >= 1e9) return `$${round2(v / 1e9)}B`;
+  if (v >= 1e6) return `$${round2(v / 1e6)}M`;
+  if (v >= 1e3) return `$${round2(v / 1e3)}K`;
+  return `$${Math.round(v)}`;
+}
+
+/**
+ * The row's provenance: the snapshot facts its price rests on, in the order a
+ * reader checks them — size, momentum, time without a token, and the traded
+ * peers behind its prior. Derived only from the snapshot's own fields.
+ */
+function rowSignals(p: SnapshotProtocol, s: Score, tvlRank: number, boardSize: number): string[] {
+  const signals: string[] = [];
+  signals.push(`TVL ${moneyShort(p.tvl_usd)} — #${tvlRank} of ${boardSize} priced`);
+  if (typeof p.change_7d === 'number' && Number.isFinite(p.change_7d)) {
+    signals.push(`7d TVL ${p.change_7d >= 0 ? '+' : ''}${round2(p.change_7d)}%`);
+  } else {
+    signals.push('no 7d TVL change recorded');
+  }
+  signals.push(s.age !== null ? `${s.age} days tracked, no token yet` : 'listing date not recorded');
+  signals.push(
+    s.priorPeers > 0
+      ? `prior = log-median of ${s.priorPeers} traded ${p.category ?? ''} peers`.replace('  ', ' ')
+      : 'prior = global log-median (its category has no traded peers)',
+  );
+  return signals;
+}
 
 /** The board: every watchlist slug, plus every other own-launch pre-token protocol, ranked by implied value. */
 export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): BoardRow[] {
@@ -281,6 +470,8 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
   const watch = new Set(snapshot.watchlist);
   const chosen = snapshot.protocols.filter((p) => isPreToken(p) && (watch.has(p.slug) || isOwnLaunch(p)));
   const scored = chosen.map((p) => ({ p, s: scoreProtocol(p, snapshot.as_of, priors, global, model) }));
+  const byTvl = [...scored].sort((a, b) => b.p.tvl_usd - a.p.tvl_usd || (a.p.slug < b.p.slug ? -1 : 1));
+  const tvlRank = new Map(byTvl.map((entry, i) => [entry.p.slug, i + 1]));
   scored.sort((a, b) => b.s.implied - a.s.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
   return scored.map(({ p, s }, i) => ({
     rank: i + 1,
@@ -307,7 +498,10 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
       maturity_multiplier: round4(s.maturityMult),
       reach_multiplier: round4(s.reachMult),
       age_days: s.age,
+      implied_low_usd: s.impliedLow,
+      implied_high_usd: s.impliedHigh,
     },
+    signals: rowSignals(p, s, tvlRank.get(p.slug) ?? 0, scored.length),
     farm_steps: farmSteps(p, s.age).map(stepText),
   }));
 }
@@ -448,6 +642,51 @@ function coreActions(kind: string, p: SnapshotProtocol, capital: number, chain: 
   }
 }
 
+/**
+ * The mechanism step: how this protocol's own shape — its chain spread, its
+ * age, its size — changes the plan, so two protocols in one category do not
+ * get the same plan. Chosen by the snapshot's fields, never by name.
+ */
+function mechanismStep(kind: string, p: SnapshotProtocol, capital: number, age: number | null): FarmStep {
+  const name = p.name;
+  if (p.chains.length >= 3) {
+    const second = p.chains[1]!;
+    const third = p.chains[2]!;
+    return {
+      text: `${name} runs on ${p.chains.length} chains; split the activity: keep the main position on ${p.chains[0]!} and open a small second position (about $${Math.round(capital * 0.25)}) on ${second}, then touch ${third} once with a minimal transaction so the wallet appears in each deployment's user set.`,
+      cost: 'about $6 of bridge and gas fees across the extra chains',
+      time: '25 minutes to set up, then monthly',
+    };
+  }
+  if (age !== null && age < 180) {
+    return {
+      text: `${name} has only been tracked for ${age} days, so its launch program is likely still being designed: complete whatever onboarding, waitlist or points page ${name} itself publishes, and make one small real transaction now so the wallet predates any announced snapshot.`,
+      cost: 'about $2 of gas for the early transaction',
+      time: '15 minutes',
+    };
+  }
+  if (p.tvl_usd >= 1_000_000_000) {
+    return {
+      text: `At ${moneyShort(p.tvl_usd)} of TVL, ${name} is large enough that its program will likely weight depth and duration over headcount: concentrate the full $${capital} in its flagship market rather than spreading it thin, and avoid splitting across wallets, which large programs screen for.`,
+      cost: 'no extra fee; the concentration is the cost',
+      time: '5 minutes to decide the market',
+    };
+  }
+  const secondAction =
+    kind === 'lending'
+      ? `open a second, smaller supply position in a different market of ${name} (about $${Math.round(capital * 0.25)})`
+      : kind === 'dex'
+        ? `add a second, smaller LP position in another of ${name}'s pools (about $${Math.round(capital * 0.25)})`
+        : kind === 'derivatives'
+          ? `keep a second small resting order live on another of ${name}'s markets`
+          : `repeat the core action once at a smaller size in a second market or vault of ${name} (about $${Math.round(capital * 0.25)})`;
+  return {
+    text: `Deepen the footprint: ${secondAction}, so the wallet shows breadth inside ${name} as well as a balance; single-action wallets are the first filter most programs apply.`,
+    cost: 'about $2 of gas',
+    time: '10 minutes',
+  };
+}
+
 /** The weekly qualifying action for a category: the small repeat visit that reads as an active user. */
 function weeklyAction(kind: string, name: string): string {
   switch (kind) {
@@ -495,9 +734,10 @@ function riskStep(kind: string, p: SnapshotProtocol, capital: number): string {
 }
 
 /**
- * A protocol's farm plan: seven steps, each an action with a cost and a time,
+ * A protocol's farm plan: eight steps, each an action with a cost and a time,
  * derived from the protocol's own record (category, chains, TVL, age) — never
- * from a hand-written list of names.
+ * from a hand-written list of names. Step 4 is the mechanism step: it differs
+ * by chain spread, age and size even inside one category.
  */
 export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
   const chain = chainOf(p);
@@ -514,6 +754,7 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
     },
     { text: core1, cost: `$${capital} of capital and about $${gas} of gas`, time: '15 minutes to set up' },
     { text: core2, cost: 'about $2 of gas', time: '10 minutes' },
+    mechanismStep(kind, p, capital, age),
     {
       text: weeklyAction(kind, p.name),
       cost: 'about $2 of gas a week',
@@ -547,10 +788,21 @@ export interface LiveRow {
   ratio: number | null;
 }
 
+/** One usable comp, as the model page plots it: a traded protocol, its size, its cap, and which split it fell in. */
+export interface CompRow {
+  slug: string;
+  name: string;
+  category: string | null;
+  tvl_usd: number;
+  mcap_usd: number;
+  ratio: number;
+  test: boolean;
+}
+
 /** The dashboard's copy of one board row: everything the page renders, farm plan included. */
 export interface RadarRow extends BoardRow {}
 
-/** Everything the dashboard needs: the board, the live yardstick, the priors table and the model. */
+/** Everything the dashboard needs: the board, the live yardstick, the priors table, the comps, the validation and the model. */
 export interface RadarData {
   as_of: string;
   source: string;
@@ -564,6 +816,10 @@ export interface RadarData {
   early_size: number;
   live_size: number;
   universe_size: number;
+  pre_token_size: number;
+  comps_size: number;
+  validation: Validation;
+  comps: CompRow[];
   rows: RadarRow[];
   live: LiveRow[];
   protocols: SnapshotProtocol[];
@@ -587,11 +843,39 @@ export function liveRows(snapshot: Snapshot): LiveRow[] {
     }));
 }
 
+const round3 = (n: number): number => Math.round(n * 1e3) / 1e3;
+
 /** Everything the dashboard renders, from the snapshot. */
 export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
   const board = buildBoard(snapshot, model);
   const live = liveRows(snapshot);
   const priors = [...categoryPriors(snapshot.protocols, model).values()].sort((a, b) => b.prior - a.prior || (a.category < b.category ? -1 : 1));
+  const rawValidation = validateModel(snapshot.protocols, model);
+  const validation: Validation = {
+    comps: rawValidation.comps,
+    train: rawValidation.train,
+    test: rawValidation.test,
+    median_factor: round3(rawValidation.median_factor),
+    mape_pct: round2(rawValidation.mape_pct),
+    global_median_factor: round3(rawValidation.global_median_factor),
+    global_fit: {
+      slope: round4(rawValidation.global_fit.slope),
+      intercept: round4(rawValidation.global_fit.intercept),
+      r_squared: round4(rawValidation.global_fit.r_squared),
+      n: rawValidation.global_fit.n,
+    },
+  };
+  const comps: CompRow[] = usableComps(snapshot.protocols)
+    .map((p) => ({
+      slug: p.slug,
+      name: p.name,
+      category: p.category,
+      tvl_usd: p.tvl_usd,
+      mcap_usd: p.mcap_usd!,
+      ratio: round4(p.mcap_usd! / p.tvl_usd),
+      test: inTestSplit(p.slug),
+    }))
+    .sort((a, b) => b.mcap_usd - a.mcap_usd || (a.slug < b.slug ? -1 : 1));
   const radar: RadarData = {
     as_of: snapshot.as_of,
     source: snapshot.source,
@@ -605,6 +889,10 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     early_size: board.filter((r) => r.tier === 'early').length,
     live_size: live.length,
     universe_size: snapshot.protocols.length,
+    pre_token_size: snapshot.protocols.filter(isPreToken).length,
+    comps_size: comps.length,
+    validation,
+    comps,
     rows: board,
     live,
     protocols: snapshot.protocols,

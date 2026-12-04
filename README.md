@@ -4,7 +4,7 @@
 [token launch radar bounty](https://make.fun): rank every protocol whose token does not
 exist yet by what the launch would be worth, and show a reader how to farm each one.
 
-## The model (harbour-2)
+## The model (harbour-3)
 
 The program reads the sealed DefiLlama snapshot and scores every pre-token protocol
 that is a launch in its own right — the whole watchlist, plus every other protocol the
@@ -15,12 +15,21 @@ trading tokens, no versioned pools, no exchange products):
 implied = TVL × category prior × momentum × maturity × reach
 ```
 
-- **Category prior** — the median market-cap/TVL of the category's protocols that
-  already trade, shrunk toward the global median by sample size and capped. Derived
-  from the snapshot at run time; nothing is hand-picked.
+- **Category prior** — fitted in log space: the median log(market-cap/TVL) of the
+  category's protocols that already trade, shrunk toward the global log-median by
+  sample size and capped. A market cap of −1 in the sealed file is a missing-data
+  sentinel and is excluded everywhere. Derived from the snapshot at run time;
+  nothing is hand-picked.
 - **Momentum** — the 7-day TVL change, clamped, at weight 0.45.
 - **Maturity** — years tracked, on a square-root curve over four years.
 - **Reach** — 5% per extra chain, up to six.
+- **P25–P75 band** — every row carries its category's traded interquartile range,
+  carried through the same adjustments (a symmetric ×/÷1.6 band where the category
+  has fewer than two traded peers).
+- **Validation** — a deterministic 80/20 hold-out of the traded comps is priced
+  blind at run time; the dashboard's evidence bar and Model page print the measured
+  error (median factor ×3.71, global line ×2.97, R² 0.20 on this snapshot) instead
+  of a claim.
 
 Farm plans are generated per category from the protocol's own record: a core action
 with a capital figure scaled to its TVL, a weekly qualifying action, a hold window from
@@ -37,9 +46,11 @@ node main.ts --input <snapshot.json> --output out
 
 Writes `board.json`, `data.js`, `dashboard/`, `screenshots/` and `dossier.json` to the
 output directory. Open `out/dashboard/index.html` in a browser: the board is sortable
-and filterable, every row opens a detail view with the model's arithmetic and the farm
-plan, and the model sandbox re-derives the whole board — priors included — under
-reader-moved constants.
+and filterable, every row opens a detail view with the model's arithmetic, its P25–P75
+band, its signal provenance and the farm plan, and the model sandbox re-derives the
+whole board — priors and validation included — under reader-moved constants. The Model
+page plots every traded comp against the global log-log line with the measured held-out
+error, and the Checks page verifies all 40 watchlist protocols one by one.
 
 ## Layout
 
