@@ -448,6 +448,26 @@ function coreActions(kind: string, p: SnapshotProtocol, capital: number, chain: 
   }
 }
 
+/** The weekly qualifying action for a category: the small repeat visit that reads as an active user. */
+function weeklyAction(kind: string, name: string): string {
+  switch (kind) {
+    case 'lending':
+      return `Return once a week to top up the supply by a few dollars or nudge the borrow; a lending wallet that only ever deposits once reads as parked, not active.`;
+    case 'cdp':
+      return `Return once a week to check the vault's collateral ratio and add a small amount of collateral or minted debt; steady vault management is the activity CDP programs can verify.`;
+    case 'dex':
+      return `Return once a week for one more small swap through ${name}'s own interface and a glance at the LP position's range; weekly volume plus standing liquidity is the pair these programs count.`;
+    case 'derivatives':
+      return `Return once a week to place one more resting limit order or adjust the open position; a venue's snapshot sees order-book presence, not a single deposit.`;
+    case 'chain':
+      return `Return once a week to use one more native app on the chain — rotate between a swap, a lend and a mint — so the address accumulates distinct contract interactions.`;
+    case 'prediction':
+      return `Return once a week to take one position in a different market on ${name}; breadth across markets and weeks is what separates a user from a one-day volume spike.`;
+    default:
+      return `Return once a week for one small qualifying action — a deposit top-up, a swap, a harvest or a vote — so the wallet reads as an active user across the whole window.`;
+  }
+}
+
 /** The category's own risk, stated plainly, with the habit that contains it. */
 function riskStep(kind: string, p: SnapshotProtocol, capital: number): string {
   const name = p.name;
@@ -495,7 +515,7 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
     { text: core1, cost: `$${capital} of capital and about $${gas} of gas`, time: '15 minutes to set up' },
     { text: core2, cost: 'about $2 of gas', time: '10 minutes' },
     {
-      text: `Return once a week for one small qualifying action — a deposit top-up, a swap, a harvest or a vote — so the wallet reads as an active user across the whole window.`,
+      text: weeklyAction(kind, p.name),
       cost: 'about $2 of gas a week',
       time: '10 minutes a week',
     },
