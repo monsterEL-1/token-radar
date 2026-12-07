@@ -1,5 +1,9 @@
 # Launch Radar — token-radar-01
 
+[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/monsterEL-1/token-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/monsterEL-1/token-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+
 [![make.fun](https://make.fun/favicon.ico)](https://make.fun) An entry to make.fun's
 [token launch radar bounty](https://make.fun): rank every protocol whose token does not
 exist yet by what the launch would be worth, and show a reader how to farm each one.
